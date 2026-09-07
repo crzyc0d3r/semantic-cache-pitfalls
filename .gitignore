@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+data/
+.pytest_tmp/
+.pytest_cache/
+# generated artifacts (e.g. `python -m semcache evaluate --json rows.json`)
+*.json
