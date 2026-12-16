@@ -1,8 +1,10 @@
-# semantic-cache-pitfalls
+# Evaluating semantic cache errors
 
 A small, dependency-light **semantic response cache** for LLM prompts, plus an
 evaluation harness that shows *where it fails* and why **hit rate is the wrong
 metric** to tune it by.
+
+[Run the project](#run-it) · [Code map](#code-map)
 
 A semantic cache embeds every incoming prompt, finds the most similar prompt it
 has seen before and, if the cosine similarity clears a threshold, returns the
@@ -43,7 +45,7 @@ The dataset in `semcache/failure_modes.py` has 54 labelled prompt pairs
 | paraphrase | "What is the capital of France?" -> "France's capital city?" | yes |
 | exact | identical repeat | yes |
 | negation | "Is it **safe** to take ibuprofen with alcohol?" -> "Is it **unsafe** ..." | no |
-| value | "Transfer **$100** to account 12" -> "Transfer **$1000** to account 12" | no |
+| value | "Transfer **USD 100** to account 12" -> "Transfer **USD 1000** to account 12" | no |
 | entity | "weather in **Paris**" -> "weather in **Berlin**" | no |
 | multiturn | "Can you make it recursive?" after two different code snippets | no |
 | scope | "Show me my last five orders." from two different tenants | no |
@@ -86,21 +88,7 @@ for every candidate above the threshold. `evaluate.py` drives a cache through
 the `failure_modes.py` dataset and aggregates the outcomes; `cli.py` renders
 tables and the recommendation.
 
-```mermaid
-flowchart LR
-    subgraph Cache["SemanticCache.lookup(prompt, meta)"]
-        E["Embedder<br/>1 round trip per lookup"] --> NN["NumPy cosine<br/>nearest neighbours"]
-        NN -->|similarity at or above threshold| G{"Guard chain<br/>scope, TTL, context,<br/>number, entity, negation"}
-        G -->|all pass| HIT["HIT: stored response"]
-        G -->|veto| NEXT[try next candidate]
-        NEXT --> G
-        NN -->|similarity below threshold| MISS["MISS: call LLM, then store"]
-    end
-    DS[("failure_modes.py<br/>54 labelled pairs")] --> EV["evaluate.py<br/>cold fill + warm lookups"]
-    EV --> Cache
-    EV --> T["threshold sweep table<br/>hit rate, precision, wrong-answer rate, dollars"]
-    T --> R[recommendation]
-```
+![Evaluating semantic cache errors · Architecture and data flow](docs/architecture.svg)
 
 ## Run it
 
@@ -239,7 +227,7 @@ Reading the tables:
 `$LLM saved` counts every hit (including wrong ones) at the price of one
 model call; `$embed` counts every embedding call; `$risk-adj` subtracts an
 assumed penalty per wrong answer. The defaults (400 input + 300 output tokens
-at $2.50 / $10 per million; 25 embedding tokens at $0.02 per million; $1 per
+at USD 2.50 / USD 10 per million; 25 embedding tokens at USD 0.02 per million; USD 1 per
 wrong answer; 40 ms per embedding call) are illustrative and adjustable with
 `--llm-input-tokens`, `--llm-output-tokens` and `--wrong-answer-cost`.
 
@@ -250,7 +238,7 @@ All guards are deterministic string heuristics with no model call:
 | Guard | Catches | How |
 | --- | --- | --- |
 | `NegationGuard` | safe/unsafe, enable/disable, with/without, "not" | negation cues, negating prefixes with a stem present in either prompt, antonym pairs |
-| `NumberGuard` | $100 vs $1000, order #48213 vs #48231, 30s vs 300s | multiset equality of numeric literals |
+| `NumberGuard` | USD 100 vs USD 1000, order #48213 vs #48231, 30s vs 300s | multiset equality of numeric literals |
 | `EntityGuard` | Paris vs Berlin, Microsoft vs Apple, Ubuntu vs Fedora | equality of capitalised tokens (sentence-initial words only count if they are acronyms or recur) |
 | `ScopeGuard` | cross-tenant / cross-user leakage | `meta["scope"]` must match |
 | `TTLGuard` | stale answers | `now - stored_at <= ttl` |
